@@ -1,7 +1,7 @@
 import streamlit as st
 import requests
  
-BASE_URL = "https://krutika-2908-resume-screening.hf.space/docs"
+BASE_URL = "https://krutika-2908-resume-screening.hf.space"
  
 st.set_page_config(
     page_title="Resume AI System",
