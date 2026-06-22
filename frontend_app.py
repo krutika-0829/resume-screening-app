@@ -1,27 +1,31 @@
 import streamlit as st
 import requests
  
-BASE_URL = "https://krutika-2908-resume-screening.hf.space/docs"
+BASE_URL = "http://127.0.0.1:8000"
  
 st.set_page_config(
     page_title="Resume AI System",
     layout="wide"
 )
  
+
 st.title("AI Resume Screening System")
+ 
  
 menu = st.sidebar.selectbox(
     "Select Feature",
     [
         "Upload Resumes",
         "Ask Questions",
-        "Job Description Matching"
+        "Job Description Matching",
+        "Clear All Resumes"
     ]
 )
  
 
 if menu == "Upload Resumes":
     st.header("Upload PDF Resumes")
+    st.info("Please select 'Clear All Resumes' from the sidebar menu before uploading your own resumes for accurate results!")
  
     uploaded_files = st.file_uploader(
         "Choose PDF files",
@@ -98,7 +102,9 @@ elif menu == "Ask Questions":
  
  
 
+
 elif menu == "Job Description Matching":
+
  
     st.header("Resume Matching By Job Description")
  
@@ -145,3 +151,20 @@ elif menu == "Job Description Matching":
  
         else:
             st.warning("Please enter a job description")
+
+
+
+
+elif menu == "Clear All Resumes":
+    st.header("Clear All Resumes")
+    
+    st.warning("⚠️ This will delete ALL resumes from the database!")
+    
+    if st.button("🗑️ Clear All Resumes"):
+       response = requests.delete(f"{BASE_URL}/clear")
+       data = response.json()
+       if response.status_code == 200:
+            if data["message"] == "No resumes to clear!":
+                st.info("No resumes found in database!")
+            else:
+                st.success("All resumes cleared!")
