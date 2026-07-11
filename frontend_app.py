@@ -306,7 +306,8 @@ elif menu == "Clear All Resumes":
 
 if st.button("Logout"):
     supabase.auth.sign_out()
-    st.session_state.clear()
+    for key in ["access_token", "refresh_token", "user_id"]:
+        st.session_state.pop(key, None)
     cookies["access_token"] = ""
     cookies["refresh_token"] = ""
     cookies["user_id"] = ""
