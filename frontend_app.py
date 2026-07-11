@@ -1,16 +1,48 @@
 import streamlit as st
 import requests
- 
+import os
+import time
+import jwt as pyjwt
+from dotenv import load_dotenv
+from supabase import create_client
+from streamlit_cookies_manager import EncryptedCookieManager
+
 BASE_URL = "https://krutika-2908-resume-screening.hf.space"
+
+load_dotenv()
+
+supabase = create_client(
+    os.getenv("SUPABASE_URL"),
+    os.getenv("SUPABASE_ANON_KEY")
+)
+ 
+
+
+cookies = EncryptedCookieManager(
+    prefix="resume_app/",
+    password=os.getenv("COOKIE_PASSWORD", "change-this-to-a-real-secret"),
+)
+
+if not cookies.ready():
+    st.stop()
+
+
+
+
+if "access_token" not in st.session_state:
+    if cookies.get("access_token") and cookies.get("refresh_token"):
+        st.session_state["access_token"] = cookies.get("access_token")
+        st.session_state["refresh_token"] = cookies.get("refresh_token")
+        st.session_state["user_id"] = cookies.get("user_id")
+
+
  
 st.set_page_config(
     page_title="Resume AI System",
     layout="wide"
 )
  
-
 st.title("AI Resume Screening System")
- 
  
 menu = st.sidebar.selectbox(
     "Select Feature",
@@ -23,10 +55,103 @@ menu = st.sidebar.selectbox(
 )
  
 
+
+def ensure_valid_session():
+    """Only refreshes the token if it's actually close to expiring — 
+    not on every single rerun, to avoid refresh-token rotation issues."""
+    token = st.session_state.get("access_token")
+    if not token:
+        return
+
+    try:
+        payload = pyjwt.decode(token, options={"verify_signature": False})
+        exp = payload.get("exp", 0)
+    except Exception:
+        exp = 0
+
+    # still valid for more than 60 seconds — do nothing
+    if exp - time.time() > 60:
+        return
+
+    try:
+        session = supabase.auth.refresh_session(st.session_state["refresh_token"])
+        st.session_state["access_token"] = session.session.access_token
+        st.session_state["refresh_token"] = session.session.refresh_token
+
+        cookies["access_token"] = session.session.access_token
+        cookies["refresh_token"] = session.session.refresh_token
+        cookies.save()
+    except Exception as e:
+        st.error(f"Session refresh failed: {e}")
+        st.session_state.clear()
+        cookies["access_token"] = ""
+        cookies["refresh_token"] = ""
+        cookies.save()
+        st.rerun()
+
+
+
+def signup_ui():
+    st.subheader("Sign Up")
+    email = st.text_input("Email", key="signup_email")
+    password = st.text_input("Password", type="password", key="signup_password")
+
+    if st.button("Sign Up"):
+        try:
+            response = supabase.auth.sign_up({"email": email, "password": password})
+            st.success("Signup successful!.")
+        except Exception as e:
+            st.error(f"Signup failed: {e}")
+
+
+
+def login_ui():
+    st.subheader("Login")
+    email = st.text_input("Email", key="login_email")
+    password = st.text_input("Password", type="password", key="login_password")
+
+    if st.button("Login"):
+        try:
+            response = supabase.auth.sign_in_with_password({"email": email, "password": password})
+            
+            
+            st.session_state["access_token"] = response.session.access_token
+            st.session_state["refresh_token"] = response.session.refresh_token
+            st.session_state["user_id"] = response.user.id
+
+            cookies["access_token"] = response.session.access_token
+            cookies["refresh_token"] = response.session.refresh_token
+            cookies["user_id"] = response.user.id
+            cookies.save()
+
+            st.success("Logged in!")
+            st.rerun()
+        except Exception as e:
+            st.error(f"Login failed: {e}")
+
+
+
+if "access_token" not in st.session_state:
+    tab1, tab2 = st.tabs(["Login", "Sign Up"])
+    with tab1:
+        login_ui()
+    with tab2:
+        signup_ui()
+    st.stop()   # don't render anything below until logged in
+
+ensure_valid_session()
+
+# --- everything below only runs if logged in ---
+st.write(f"Logged in as user: {st.session_state['user_id']}")
+
+
+token = st.session_state["access_token"]
 if menu == "Upload Resumes":
+
+  
     st.header("Upload PDF Resumes")
-    st.info("Please select 'Clear All Resumes' from the sidebar menu before uploading your own resumes for accurate results!")
- 
+    
+
     uploaded_files = st.file_uploader(
         "Choose PDF files",
         type=["pdf"],
@@ -44,16 +169,21 @@ if menu == "Upload Resumes":
         try:
                 response = requests.post(
                     f"{BASE_URL}/upload_resume",
+                    headers={"Authorization": f"Bearer {token}"},
                     files=files
                 )
 
+               
+               
                 data = response.json()
+
+                
 
                 if response.status_code == 200:
                     st.success(data["message"])
 
-                else:
-                    st.error(data)
+                if data.get("security_warning"):
+                   st.warning(data["security_warning"])
 
         except Exception as e:
                 st.error(f"Error: {e}")
@@ -82,9 +212,11 @@ elif menu == "Ask Questions":
             try:
                 response = requests.post(
                     f"{BASE_URL}/query",
+                    headers={"Authorization": f"Bearer {token}"},
                     json=payload
                 )
- 
+
+              
                 data = response.json()
  
                 if response.status_code == 200:
@@ -123,6 +255,7 @@ elif menu == "Job Description Matching":
             try:
                 response = requests.post(
                     f"{BASE_URL}/resume-match",
+                    headers={"Authorization": f"Bearer {token}"},
                     json=payload
                 )
  
@@ -161,10 +294,21 @@ elif menu == "Clear All Resumes":
     st.warning("⚠️ This will delete ALL resumes from the database!")
     
     if st.button("🗑️ Clear All Resumes"):
-       response = requests.delete(f"{BASE_URL}/clear")
+       response = requests.delete(f"{BASE_URL}/clear", headers={"Authorization": f"Bearer {token}"})
        data = response.json()
        if response.status_code == 200:
             if data["message"] == "No resumes to clear!":
                 st.info("No resumes found in database!")
             else:
                 st.success("All resumes cleared!")
+
+
+
+if st.button("Logout"):
+    supabase.auth.sign_out()
+    st.session_state.clear()
+    cookies["access_token"] = ""
+    cookies["refresh_token"] = ""
+    cookies["user_id"] = ""
+    cookies.save()
+    st.rerun()               

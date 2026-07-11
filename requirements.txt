@@ -1,2 +1,6 @@
 streamlit
 requests
+python-dotenv
+supabase
+pyjwt
+streamlit-cookies-manager
